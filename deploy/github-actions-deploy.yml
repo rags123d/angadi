@@ -1,0 +1,44 @@
+name: Deploy Angadi to AWS Lightsail
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies & verify build
+        run: |
+          npm ci
+          npx tsc --noEmit
+          npm run build
+
+      - name: Deploy over SSH to AWS Lightsail
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.LIGHTSAIL_HOST }}
+          username: ${{ secrets.LIGHTSAIL_USER }}
+          key: ${{ secrets.LIGHTSAIL_SSH_KEY }}
+          port: 22
+          script: |
+            set -e
+            cd /var/www/angadi
+            git fetch origin main
+            git reset --hard origin/main
+            npm ci
+            npm run build
+            pm2 startOrReload ecosystem.config.cjs --update-env
+            pm2 save
+            curl -sf http://localhost:3001/api/health
